@@ -1,0 +1,615 @@
+@page "/search"
+@using System.Text
+@layout MainLayout
+
+@inject EntryService EntryService
+@inject MoodsService MoodsService
+@inject TagsService TagsService
+@inject EntryMoodService EntryMoodService
+@inject EntryTagService EntryTagService
+@inject IJSRuntime JS
+@inject UserSession UserSession
+@inject NavigationManager Nav
+
+<div class="min-h-screen  px-4 py-10">
+    <div class="max-w-5xl mx-auto space-y-10">
+
+        <!-- Header -->
+        <header class="space-y-2">
+            <h1 class="text-3xl font-serif text-blue">
+                Search Notes
+            </h1>
+            <p class="text-sm text-blue">
+                Explore your reflections using keywords, dates, tones, or subjects
+            </p>
+        </header>
+
+        <!-- Search Panel -->
+        <section class="bg-white rounded-xl border border-[#e6ddcc] shadow-sm">
+            <div class="p-6 space-y-6">
+
+                <!-- Search Input -->
+                <input type="text"
+                       @bind="_searchQuery"
+                       @bind:event="oninput"
+                       @onkeyup="OnSearchKeyUp"
+                       placeholder="Search titles or content..."
+                       class="w-full rounded-lg border border-[#ddd3c2]
+                              px-5 py-4 text-blue
+                              placeholder-blue
+                              focus:outline-none focus:ring-1
+                              focus:ring-[#6b5b44]" />
+
+                <!-- Filters -->
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4 text-sm">
+                    <input type="date" @bind="_fromDate" class="filter-input" />
+                    <input type="date" @bind="_toDate" class="filter-input" />
+
+                   
+                    
+                    <select @bind="_selectedTagId" class="filter-input">
+                        <option value="0">All subjects</option>
+                        @foreach (var tag in _allTags)
+                        {
+                        <option value="@tag.Id">@tag.Name</option>
+                        }
+                    </select>
+                </div>
+
+                <!-- Actions -->
+                <div class="flex justify-between items-center pt-4 border-t border-blue">
+                    <button @onclick="SearchEntry"
+                            class="px-6 py-2.5 rounded-lg text-white
+                                   bg-[#2f281f] text-white text-sm
+                                   hover:bg-[#2f281f]">
+                        Search
+                    </button>
+
+                    <button @onclick="ResetFilters"
+                            class="text-sm text-blue hover:underline">
+                        Reset filters
+                    </button>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- Loading -->
+        @if (_isLoading)
+        {
+        <p class="text-center text-sm text-blue">
+            Searching your notes…
+        </p>
+        }
+        else
+        {
+        <!-- Results Header -->
+        <div class="flex justify-between items-center">
+            <div>
+                <h2 class="text-lg font-medium text-blue">
+                    Results
+                </h2>
+                <p class="text-xs text-blue">
+                    @_searchResults.Count notes found
+                </p>
+            </div>
+
+            @if (_searchResults.Any())
+            {
+            <button @onclick="ExportPdfLocal"
+                    disabled="@_isExporting"
+                    class="text-sm px-4 py-2 rounded-md
+                                   border border-[#ddd3c2]
+                                   text-blue
+                                   hover:bg-[#f3efe8]">
+                Export PDF
+            </button>
+            }
+        </div>
+
+        <!-- Empty State -->
+        @if (!_searchResults.Any())
+        {
+        <div class="bg-white border border-blue
+                            rounded-xl p-10 text-center">
+            <p class="text-sm text-blue">
+                No notes matched your search.
+            </p>
+            <p class="text-xs text-blue mt-1">
+                Try adjusting keywords or filters.
+            </p>
+        </div>
+        }
+        else
+        {
+        <!-- Results -->
+        <div class="space-y-4">
+            @foreach (var entry in _searchResults)
+            {
+            <article class="bg-white rounded-xl
+                                        border border-blue
+                                        p-6 cursor-pointer
+                                        hover:shadow-sm transition"
+                     @onclick="() => ViewEntry(entry.Id)">
+
+                <h3 class="font-serif text-lg text-blue">
+                    @(entry.Title ?? "Untitled Notes")
+                </h3>
+
+                <p class="text-sm text-blue leading-relaxed mt-1">
+                    @GetPreview(entry.Content)
+                </p>
+
+                <div class="flex gap-4 text-xs text-blue mt-3">
+                    <span>@entry.CreatedAtUtc:MMM d, yyyy</span>
+                    <span>@GetWordCount(entry.Content) words</span>
+                </div>
+            </article>
+            }
+        </div>
+        }
+        }
+
+    </div>
+</div>
+
+<style>
+    .filter-input {
+        width: 100%;
+        padding: 0.6rem 0.75rem;
+        border-radius: 0.5rem;
+        border: 1px solid #ddd3c2;
+        background: white;
+        color: #3e3528;
+    }
+</style>
+
+@code {
+private List<Entry> _allEntry = new();
+private List<Entry> _searchResults = new();
+private List<Mood> _allMoods = new();
+private List<Tag> _allTags = new();
+
+private string _searchQuery = "";
+private DateTime? _fromDate;
+private DateTime? _toDate;
+private int _selectedMoodId;
+private int _selectedTagId;
+
+private bool _isLoading;
+private bool _isExporting;
+
+protected override async Task OnInitializedAsync()
+{
+if (!UserSession.IsAuthenticated)
+{
+Nav.NavigateTo("/");
+return;
+}
+
+var userId = UserSession.CurrentUserId!.Value;
+
+_allEntry = await EntryService.GetEntriesByUserIdAsync(userId);
+_allMoods = await MoodsService.GetMoodsByUserIdAsync(userId);
+_allTags = await TagsService.GetTagsByUserIdAsync(userId);
+
+await PerformSearch();
+}
+
+
+
+private async Task ExportPdfLocal()
+{
+if (!_searchResults.Any())
+{
+await ShowAlert("No notes to export");
+return;
+}
+
+try
+{
+_isExporting = true;
+StateHasChanged();
+
+var htmlContent = GenerateHtmlForPdf();
+Console.WriteLine("Generating PDF...");
+
+// Call JS function to get PDF as base64
+var base64Pdf = await JS.InvokeAsync<string>("generatePdfBase64", htmlContent);
+
+// Convert base64 to bytes
+var pdfBytes = Convert.FromBase64String(base64Pdf);
+
+// Save to real file path
+var fileName = $"Reading_Notes_{DateTime.Now:yyyyMMdd_HHmmss}.pdf";
+var filePath = Path.Combine(FileSystem.CacheDirectory, fileName);
+await File.WriteAllBytesAsync(filePath, pdfBytes);
+
+Console.WriteLine($"PDF saved at: {filePath}");
+
+// Open or share
+await Share.RequestAsync(new ShareFileRequest
+{
+Title = "Export Reading Notes",
+File = new ShareFile(filePath)
+});
+}
+catch (Exception ex)
+{
+Console.WriteLine($"PDF export error: {ex}");
+await ShowAlert("PDF export failed. Check console for details.");
+}
+finally
+{
+_isExporting = false;
+StateHasChanged();
+}
+}
+
+
+private async Task LoadInitialData()
+{
+try
+{
+if (!UserSession.IsAuthenticated)
+return;
+
+var userId = UserSession.CurrentUserId.Value;
+
+// Load user-specific data
+_allEntry = await EntryService.GetEntriesByUserIdAsync(userId);
+_allMoods = await MoodsService.GetMoodsByUserIdAsync(userId);
+_allTags = await TagsService.GetTagsByUserIdAsync(userId);
+
+Console.WriteLine($"Loaded {_allEntry.Count} entries, {_allMoods.Count} moods, {_allTags.Count} tags for user {userId}");
+}
+catch (Exception ex)
+{
+Console.WriteLine($"Error loading data: {ex.Message}");
+await ShowAlert($"Error loading data: {ex.Message}");
+}
+}
+
+private async Task PerformSearch()
+{
+_isLoading = true;
+StateHasChanged();
+
+try
+{
+if (!UserSession.IsAuthenticated)
+{
+_searchResults = new List<Entry>();
+return;
+}
+
+var userId = UserSession.CurrentUserId.Value;
+Console.WriteLine($"Starting search for user {userId}: query='{_searchQuery}', moodId={_selectedMoodId}, tagId={_selectedTagId}");
+
+// Start with all entries for current user
+var results = _allEntry.AsQueryable();
+Console.WriteLine($"Initial entries for user {userId}: {results.Count()}");
+
+// Apply text search
+if (!string.IsNullOrWhiteSpace(_searchQuery))
+{
+var query = _searchQuery.ToLower();
+results = results.Where(e =>
+(!string.IsNullOrEmpty(e.Title) && e.Title.ToLower().Contains(query)) ||
+(!string.IsNullOrEmpty(e.Content) && e.Content.ToLower().Contains(query)));
+Console.WriteLine($"After text search '{_searchQuery}': {results.Count()} entries");
+}
+
+// Apply date filters
+if (_fromDate.HasValue)
+{
+results = results.Where(e => e.CreatedAtUtc.Date >= _fromDate.Value.Date);
+Console.WriteLine($"After from date {_fromDate}: {results.Count()} entries");
+}
+
+if (_toDate.HasValue)
+{
+results = results.Where(e => e.CreatedAtUtc.Date <= _toDate.Value.Date);
+Console.WriteLine($"After to date {_toDate}: {results.Count()} entries");
+}
+
+// Apply mood filter
+if (_selectedMoodId > 0)
+{
+Console.WriteLine($"Applying mood filter for moodId: {_selectedMoodId}");
+var entriesWithMood = new List<Entry>();
+var resultsList = results.ToList();
+Console.WriteLine($"Checking {resultsList.Count} entries for mood...");
+
+foreach (var entry in resultsList)
+{
+try
+{
+var entryMoods = await EntryMoodService.FetchMoodsForUserEntryAsync(entry.Id, userId);
+if (entryMoods.Any(em => em.MoodId == _selectedMoodId))
+{
+entriesWithMood.Add(entry);
+}
+}
+catch (Exception ex)
+{
+Console.WriteLine($"Error checking mood for entry {entry.Id}: {ex.Message}");
+}
+}
+results = entriesWithMood.AsQueryable();
+Console.WriteLine($"After mood filter: {results.Count()} entries");
+}
+
+// Apply tag filter
+if (_selectedTagId > 0)
+{
+Console.WriteLine($"Applying tag filter for tagId: {_selectedTagId}");
+var entriesWithTag = new List<Entry>();
+var resultsList = results.ToList();
+Console.WriteLine($"Checking {resultsList.Count} entries for tag...");
+
+foreach (var entry in resultsList)
+{
+try
+{
+var entryTags = await EntryTagService.FetchTagsForUserEntryAsync(entry.Id, userId);
+if (entryTags.Any(et => et.TagId == _selectedTagId))
+{
+entriesWithTag.Add(entry);
+}
+}
+catch (Exception ex)
+{
+Console.WriteLine($"Error checking tag for entry {entry.Id}: {ex.Message}");
+}
+}
+results = entriesWithTag.AsQueryable();
+Console.WriteLine($"After tag filter: {results.Count()} entries");
+}
+
+_searchResults = results.OrderByDescending(e => e.CreatedAtUtc).ToList();
+Console.WriteLine($"Final results: {_searchResults.Count} entries");
+}
+catch (Exception ex)
+{
+Console.WriteLine($"Search error: {ex.Message}");
+await ShowAlert($"Search error: {ex.Message}");
+_searchResults = new List<Entry>();
+}
+finally
+{
+_isLoading = false;
+StateHasChanged();
+}
+}
+
+private async Task OnSearchKeyUp(KeyboardEventArgs e)
+{
+if (e.Key == "Enter")
+{
+await SearchEntry();
+}
+}
+
+private async Task SearchEntry()
+{
+await PerformSearch();
+}
+
+private async Task ResetFilters()
+{
+_searchQuery = "";
+_fromDate = null;
+_toDate = null;
+_selectedMoodId = 0;
+_selectedTagId = 0;
+
+await PerformSearch();
+}
+
+private void ViewEntry(int entryId)
+{
+Nav.NavigateTo($"/entry/detail/{entryId}");
+}
+
+private string GenerateHtmlForPdf(bool darkTheme = false)
+{
+    var sb = new StringBuilder();
+
+    // Define professional color palette
+    string bodyBg = darkTheme ? "#1a1a1a" : "#ffffff";
+    string textColor = darkTheme ? "#d0d0d0" : "#222222";
+    string headerBg = darkTheme ? "#2a2a2a" : "#2c3e50";
+    string headerText = "#ffffff";
+    string entryBg = darkTheme ? "#262626" : "#f8f9fa";
+    string entryBorder = darkTheme ? "#404040" : "#d1d5db";
+    string metaColor = darkTheme ? "#888888" : "#666666";
+    string metaBg = darkTheme ? "#2a2a2a" : "#f0f0f0";
+    string accentColor = darkTheme ? "#4a90e2" : "#2c3e50";
+
+    sb.AppendLine("<!DOCTYPE html>");
+    sb.AppendLine("<html lang='en'>");
+    sb.AppendLine("<head>");
+    sb.AppendLine("    <meta charset='UTF-8'>");
+    sb.AppendLine("    <meta name='viewport' content='width=device-width, initial-scale=1.0'>");
+    sb.AppendLine("    <title>Reading Notes Export</title>");
+    sb.AppendLine("    <style>");
+    sb.AppendLine("        @page { margin: 0.75in; }");
+    sb.AppendLine("        * { margin: 0; padding: 0; box-sizing: border-box; }");
+    sb.AppendLine($"        body {{ font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: {bodyBg}; color: {textColor}; line-height: 1.6; font-size: 11pt; }}");
+    
+    sb.AppendLine($"        .header {{ background-color: {headerBg}; color: {headerText}; padding: 30px 35px; margin-bottom: 30px; page-break-inside: avoid; }}");
+    sb.AppendLine("        .header h1 { font-size: 28px; font-weight: 600; margin-bottom: 12px; letter-spacing: 0.5px; }");
+    sb.AppendLine("        .header-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-top: 15px; font-size: 10pt; }");
+    sb.AppendLine("        .header-info-item { }");
+    sb.AppendLine("        .header-info-label { font-weight: 600; opacity: 0.9; }");
+    sb.AppendLine("        .header-info-value { margin-top: 3px; opacity: 1; }");
+    
+    sb.AppendLine($"        .search-box {{ background-color: rgba(0,0,0,0.1); padding: 10px 15px; border-radius: 4px; margin-top: 15px; font-size: 10pt; }}");
+    sb.AppendLine("        .search-label { font-weight: 600; opacity: 0.9; }");
+    sb.AppendLine("        .search-term { margin-top: 5px; word-break: break-word; }");
+    
+    sb.AppendLine($"        .entry {{ background-color: {entryBg}; border: 1px solid {entryBorder}; border-left: 4px solid {accentColor}; padding: 20px; margin-bottom: 20px; page-break-inside: avoid; }}");
+    sb.AppendLine($"        .entry-title {{ font-size: 14pt; font-weight: 600; color: {accentColor}; margin-bottom: 10px; }}");
+    sb.AppendLine($"        .entry-number {{ font-size: 9pt; color: {metaColor}; margin-bottom: 10px; }}");
+    sb.AppendLine($"        .entry-content {{ font-size: 11pt; line-height: 1.7; margin: 15px 0; color: {textColor}; }}");
+    sb.AppendLine($"        .entry-meta {{ background-color: {metaBg}; padding: 12px 15px; border-radius: 4px; margin-top: 15px; font-size: 10pt; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 15px; }}");
+    sb.AppendLine($"        .meta-item {{ }}");
+    sb.AppendLine($"        .meta-label {{ font-weight: 600; color: {metaColor}; font-size: 9pt; text-transform: uppercase; letter-spacing: 0.3px; }}");
+    sb.AppendLine($"        .meta-value {{ margin-top: 4px; color: {textColor}; font-size: 11pt; }}");
+    
+    sb.AppendLine($"        .footer {{ margin-top: 40px; padding-top: 20px; border-top: 1px solid {entryBorder}; text-align: center; font-size: 10pt; color: {metaColor}; }}");
+    
+    sb.AppendLine("    </style>");
+    sb.AppendLine("</head>");
+    sb.AppendLine("<body>");
+
+    // Header
+    sb.AppendLine("    <div class='header'>");
+    sb.AppendLine("        <h1>Reading Notes Export</h1>");
+    sb.AppendLine("        <div class='header-info'>");
+    sb.AppendLine("            <div class='header-info-item'>");
+    sb.AppendLine("                <div class='header-info-label'>Exported</div>");
+    sb.AppendLine($"                <div class='header-info-value'>{DateTime.Now:MMMM d, yyyy}</div>");
+    sb.AppendLine("            </div>");
+    sb.AppendLine("            <div class='header-info-item'>");
+    sb.AppendLine("                <div class='header-info-label'>Time</div>");
+    sb.AppendLine($"                <div class='header-info-value'>{DateTime.Now:h:mm tt}</div>");
+    sb.AppendLine("            </div>");
+    sb.AppendLine("            <div class='header-info-item'>");
+    sb.AppendLine("                <div class='header-info-label'>Total Notes</div>");
+    sb.AppendLine($"                <div class='header-info-value'>{_searchResults.Count}</div>");
+    sb.AppendLine("            </div>");
+    sb.AppendLine("        </div>");
+
+    if (!string.IsNullOrEmpty(_searchQuery))
+    {
+        sb.AppendLine("        <div class='search-box'>");
+        sb.AppendLine("            <div class='search-label'>Search Filter</div>");
+        sb.AppendLine($"            <div class='search-term'>{EscapeHtml(_searchQuery)}</div>");
+        sb.AppendLine("        </div>");
+    }
+    sb.AppendLine("    </div>");
+
+    // Entries
+    int noteIndex = 1;
+    foreach (var entry in _searchResults)
+    {
+        sb.AppendLine("    <div class='entry'>");
+        sb.AppendLine($"        <div class='entry-number'>Note {noteIndex} of {_searchResults.Count}</div>");
+        sb.AppendLine($"        <div class='entry-title'>{EscapeHtml(entry.Title ?? "Untitled")}</div>");
+
+        var content = string.IsNullOrEmpty(entry.Content) ? "No content available" : GetPlainText(entry.Content);
+        if (!string.IsNullOrEmpty(_searchQuery))
+            content = HighlightSearchTermsForPdf(content, _searchQuery);
+
+        sb.AppendLine($"        <div class='entry-content'>{content}</div>");
+
+        int wordCount = GetWordCount(entry.Content);
+        sb.AppendLine("        <div class='entry-meta'>");
+        sb.AppendLine("            <div class='meta-item'>");
+        sb.AppendLine("                <div class='meta-label'>Date</div>");
+        sb.AppendLine($"                <div class='meta-value'>{entry.CreatedAtUtc:MMM dd, yyyy}</div>");
+        sb.AppendLine("            </div>");
+        sb.AppendLine("            <div class='meta-item'>");
+        sb.AppendLine("                <div class='meta-label'>Time</div>");
+        sb.AppendLine($"                <div class='meta-value'>{entry.CreatedAtUtc:h:mm tt}</div>");
+        sb.AppendLine("            </div>");
+        sb.AppendLine("            <div class='meta-item'>");
+        sb.AppendLine("                <div class='meta-label'>Words</div>");
+        sb.AppendLine($"                <div class='meta-value'>{wordCount}</div>");
+        sb.AppendLine("            </div>");
+        sb.AppendLine("        </div>");
+        sb.AppendLine("    </div>");
+        
+        noteIndex++;
+    }
+
+    // Footer
+    sb.AppendLine("    <div class='footer'>");
+    sb.AppendLine($"        <p>Reading Notes Export • {DateTime.Now:yyyy-MM-dd} • {_searchResults.Count} notes</p>");
+    sb.AppendLine("    </div>");
+
+    sb.AppendLine("</body>");
+    sb.AppendLine("</html>");
+
+    return sb.ToString();
+}
+
+// Helper methods
+private string GetPreview(string htmlContent)
+{
+if (string.IsNullOrEmpty(htmlContent))
+return "No content";
+
+var plainText = GetPlainText(htmlContent);
+return plainText.Length > 150 ? plainText.Substring(0, 150) + "..." : plainText;
+}
+
+private string GetPlainText(string htmlContent)
+{
+if (string.IsNullOrEmpty(htmlContent))
+return string.Empty;
+
+var plainText = System.Text.RegularExpressions.Regex.Replace(htmlContent, "<.*?>", string.Empty);
+plainText = System.Net.WebUtility.HtmlDecode(plainText);
+plainText = System.Text.RegularExpressions.Regex.Replace(plainText, @"\s+", " ");
+return plainText.Trim();
+}
+
+private int GetWordCount(string text)
+{
+if (string.IsNullOrWhiteSpace(text))
+return 0;
+
+var plainText = GetPlainText(text);
+var words = plainText.Split(new[] { ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+return words.Length;
+}
+
+private string EscapeHtml(string text)
+{
+if (string.IsNullOrEmpty(text))
+return string.Empty;
+
+return System.Net.WebUtility.HtmlEncode(text);
+}
+
+private async Task ShowAlert(string message)
+{
+await JS.InvokeVoidAsync("alert", message);
+}
+
+private async Task ShowAlert(string title, string message)
+{
+await JS.InvokeVoidAsync("alert", $"{title}\n\n{message}");
+}
+
+private string HighlightSearchTermsForPdf(string content, string searchQuery)
+{
+if (string.IsNullOrEmpty(searchQuery))
+return content;
+
+var terms = searchQuery.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+foreach (var term in terms.Where(t => t.Length > 2))
+{
+var pattern = System.Text.RegularExpressions.Regex.Escape(term);
+content = System.Text.RegularExpressions.Regex.Replace(
+content,
+pattern,
+match => $"<span style='background-color: #fff3cd; padding: 2px 4px; border-radius: 3px; font-weight: bold;'>{match.Value}</span>",
+System.Text.RegularExpressions.RegexOptions.IgnoreCase
+);
+}
+
+return content;
+}
+
+private async Task OnMoodChanged(ChangeEventArgs e)
+{
+    _selectedMoodId = int.Parse(e.Value?.ToString() ?? "0");
+    await PerformSearch();
+}
+
+}

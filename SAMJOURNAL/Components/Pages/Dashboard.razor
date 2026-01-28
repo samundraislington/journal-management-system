@@ -1,0 +1,263 @@
+@page "/dashboard"
+@inject EntryService EntryService
+@inject MoodsService MoodsService
+@inject TagsService TagsService
+@inject UserSession UserSession
+@inject NavigationManager Nav
+@inject EntryTagService EntryTagService
+
+<div class="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 font-sans p-4 md:p-6">
+
+    <!-- Header -->
+    <div class="mb-8 text-center md:text-left">
+        <h1 class="text-3xl font-bold text-gray-900 mb-1">SAM's Journal Dashboard</h1>
+        <p class="text-gray-600 text-sm">Your personal writing space</p>
+    </div>
+
+    <!-- Stats Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+        <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200 text-center">
+            <h3 class="text-lg font-medium text-gray-700 mb-2">Current Streak</h3>
+            <p class="text-3xl font-bold text-gray-900">@CurrentStreak</p>
+            <p class="text-sm text-gray-500 mt-1">days in a row</p>
+        </div>
+
+        <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200 text-center">
+            <h3 class="text-lg font-medium text-gray-700 mb-2">Longest Streak</h3>
+            <p class="text-3xl font-bold text-gray-900">@LongestStreak</p>
+            <p class="text-sm text-gray-500 mt-1">all-time record</p>
+        </div>
+
+        <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200 text-center">
+            <h3 class="text-lg font-medium text-gray-700 mb-2">Writing Breaks</h3>
+            <p class="text-3xl font-bold text-gray-900">@_missedDays</p>
+            <p class="text-sm text-gray-500 mt-1">total days missed</p>
+        </div>
+    </div>
+
+    <!-- Two Columns -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+        <!-- Recent Activity -->
+        <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-xl font-semibold text-gray-900">Recent Activity</h2>
+                <span class="text-gray-500 text-sm">
+                    @if (_userEntry.Any())
+                    {
+                        var lastEntry = _userEntry.Max(e => e.CreatedAtUtc);
+                        <span>Last: @lastEntry.ToString("MMM d")</span>
+                    }
+                    else
+                    {
+                        <span>No entries yet</span>
+                    }
+                </span>
+            </div>
+
+            @if (_missedDateRanges.Any())
+            {
+                <ul class="space-y-3">
+                    @foreach (var range in _missedDateRanges.Take(4))
+                    {
+                        <li class="flex items-start gap-3 p-2 hover:bg-gray-50 rounded transition-colors">
+                            <div class="w-2 h-2 bg-indigo-500 rounded-full mt-2 flex-shrink-0"></div>
+                            <span class="text-gray-700">@range</span>
+                        </li>
+                    }
+                </ul>
+            }
+            else if (TotalEntry > 0)
+            {
+                <div class="text-center py-6 text-gray-600">
+                    <p class="font-medium">You've been writing consistently!</p>
+                    <p class="text-sm mt-1">No recent breaks</p>
+                </div>
+            }
+            else
+            {
+                <div class="text-center py-6 text-gray-500">
+                    <p class="font-medium">No entries yet</p>
+                    <p class="text-sm mt-1">Start your first entry to see activity</p>
+                </div>
+            }
+        </div>
+
+        <!-- Writing Patterns -->
+        <div class="bg-white rounded-xl p-6 shadow-sm border border-gray-200">
+            <h2 class="text-xl font-semibold text-gray-900 mb-4">Writing Patterns</h2>
+
+            <div class="grid grid-cols-2 gap-4 mb-6">
+                <div class="bg-gray-50 rounded-lg p-4 text-center">
+                    <h3 class="text-sm font-medium text-gray-700 mb-1">Longest Break</h3>
+                    <p class="text-2xl font-bold text-gray-900">@_longestMissedStreak</p>
+                    <p class="text-xs text-gray-500 mt-1">days between entries</p>
+                </div>
+
+                <div class="bg-gray-50 rounded-lg p-4 text-center">
+                    <h3 class="text-sm font-medium text-gray-700 mb-1">Journal Started</h3>
+                    @if (TotalEntry > 0 && _userEntry.Any())
+                    {
+                        var firstEntry = _userEntry.Min(e => e.CreatedAtUtc);
+                        <p class="text-2xl font-bold text-gray-900">@firstEntry.ToString("MMM yyyy")</p>
+                        <p class="text-xs text-gray-500 mt-1">@((DateTime.UtcNow - firstEntry).Days) days ago</p>
+                    }
+                    else
+                    {
+                        <p class="text-2xl font-bold text-gray-400">-</p>
+                        <p class="text-xs text-gray-500 mt-1">No entries yet</p>
+                    }
+                </div>
+            </div>
+
+            <!-- Moods & Tags -->
+            <div>
+                <h3 class="text-lg font-semibold text-gray-900 mb-3">Common Moods & Tags</h3>
+                <div class="flex flex-wrap gap-2">
+                    @foreach (var mood in FrequentMoods.Take(3))
+                    {
+                        <span class="px-3 py-1 bg-indigo-50 text-indigo-700 rounded-full text-sm font-medium">
+                            @mood.Name (@mood.Count)
+                        </span>
+                    }
+                    @foreach (var tag in FrequentTags.Take(3))
+                    {
+                        <span class="px-3 py-1 bg-purple-50 text-purple-700 rounded-full text-sm font-medium">
+                            @tag.Name (@tag.Count)
+                        </span>
+                    }
+                </div>
+                @if (!FrequentMoods.Any() && !FrequentTags.Any())
+                {
+                    <p class="text-gray-500 mt-2 text-sm">Add moods & tags to see patterns here</p>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private int TotalEntry = 0;
+    private int CurrentStreak = 0;
+    private int LongestStreak = 0;
+
+    private int _missedDays = 0;
+    private int _longestMissedStreak = 0;
+    private List<string> _missedDateRanges = new();
+
+    private List<(string Name, int Count)> FrequentMoods = new();
+    private List<(string Name, int Count)> FrequentTags = new();
+
+    private List<Entry> _userEntry = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!UserSession.IsAuthenticated)
+        {
+            Nav.NavigateTo("/");
+            return;
+        }
+
+        var userId = UserSession.CurrentUserId.Value;
+        _userEntry = await EntryService.GetEntriesByUserIdAsync(userId);
+        TotalEntry = _userEntry.Count;
+
+        if (TotalEntry > 0)
+        {
+            var ordered = _userEntry.OrderByDescending(e => e.CreatedAtUtc).ToList();
+            LongestStreak = ComputeLongestStreak(ordered);
+            CurrentStreak = ComputeCurrentStreak(ordered);
+            CalculateMissedDays();
+        }
+
+        var tagCountsDict = await TagsService.GetTagCountsByUserIdAsync(userId);
+        FrequentTags = tagCountsDict
+            .OrderByDescending(tc => tc.Value)
+            .Take(4)
+            .Select(tc => (tc.Key.Name, tc.Value))
+            .ToList();
+
+        var moodCountsDict = await MoodsService.GetMoodCountsByUserIdAsync(userId);
+        FrequentMoods = moodCountsDict
+            .OrderByDescending(mc => mc.Value)
+            .Take(4)
+            .Select(mc => (mc.Key.Name, mc.Value))
+            .ToList();
+    }
+
+    private void CalculateMissedDays()
+    {
+        if (!_userEntry.Any())
+        {
+            _missedDays = 0;
+            _longestMissedStreak = 0;
+            _missedDateRanges.Clear();
+            return;
+        }
+
+        var today = DateTime.UtcNow.Date;
+        var entryDates = _userEntry.Select(e => e.CreatedAtUtc.Date).Distinct().OrderBy(d => d).ToList();
+
+        var missedDays = 0;
+        var longestMissed = 0;
+        var ranges = new List<string>();
+
+        for (int i = 1; i < entryDates.Count; i++)
+        {
+            var gap = (entryDates[i] - entryDates[i - 1]).Days - 1;
+            if (gap > 0)
+            {
+                missedDays += gap;
+                if (gap > longestMissed) longestMissed = gap;
+                ranges.Add(gap == 1 ? $"Paused on {entryDates[i - 1].AddDays(1):MMM d}" :
+                            gap <= 7 ? $"Break from {entryDates[i - 1].AddDays(1):MMM d} to {entryDates[i].AddDays(-1):MMM d}" :
+                            $"Extended pause of {gap} days");
+            }
+        }
+
+        var lastEntry = entryDates.Last();
+        var daysSinceLast = (today - lastEntry).Days;
+        if (daysSinceLast > 0)
+        {
+            missedDays += daysSinceLast;
+            if (daysSinceLast > longestMissed) longestMissed = daysSinceLast;
+            ranges.Add(daysSinceLast == 1 ? "Writing paused yesterday" :
+                       daysSinceLast <= 7 ? $"No writing since {lastEntry.AddDays(1):MMM d}" :
+                       $"Haven't written for {daysSinceLast} days");
+        }
+
+        _missedDays = missedDays;
+        _longestMissedStreak = longestMissed;
+        _missedDateRanges = ranges.Take(3).ToList();
+    }
+
+    private int ComputeCurrentStreak(List<Entry> Entry)
+    {
+        int streak = 0;
+        var today = DateTime.Today;
+        foreach (var entry in Entry.OrderByDescending(e => e.CreatedAtUtc))
+        {
+            if ((today - entry.CreatedAtUtc.Date).TotalDays == streak)
+                streak++;
+            else
+                break;
+        }
+        return streak;
+    }
+
+    private int ComputeLongestStreak(List<Entry> Entry)
+    {
+        int maxStreak = 0, streak = 1;
+        for (int i = 1; i < Entry.Count; i++)
+        {
+            if ((Entry[i - 1].CreatedAtUtc.Date - Entry[i].CreatedAtUtc.Date).TotalDays == 1)
+                streak++;
+            else
+            {
+                if (streak > maxStreak) maxStreak = streak;
+                streak = 1;
+            }
+        }
+        return Math.Max(maxStreak, streak);
+    }
+}

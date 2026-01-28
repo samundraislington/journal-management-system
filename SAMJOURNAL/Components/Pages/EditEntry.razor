@@ -1,0 +1,236 @@
+@page "/entry/edit/{EntryId:int}"
+@layout MainLayout
+
+@inject EntryService EntryService
+@inject EntryMoodService EntryMoodService
+@inject EntryTagService EntryTagService
+@inject MoodsService MoodsService
+@inject TagsService TagsService
+@inject UserSession UserSession
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+<div class="min-h-screen bg-neutral-50 text-neutral-900 font-sans">
+    <div class="max-w-3xl mx-auto px-5 py-10">
+
+        <!-- Header -->
+        <div class="mb-8">
+            <h1 class="text-2xl font-semibold tracking-tight mb-1">
+                Edit Entry
+            </h1>
+            <p class="text-sm text-neutral-500">
+                Update your thoughts and feelings
+            </p>
+        </div>
+
+        <!-- Form Card -->
+        <div class="bg-white border border-neutral-200 rounded-lg p-6 space-y-8">
+
+            <!-- Title -->
+            <div>
+                <label class="block text-xs uppercase tracking-wide text-neutral-500 mb-2">
+                    Title
+                </label>
+                <input type="text"
+                       class="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm
+                              focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                       placeholder="Entry title"
+                       @bind="_entryName" />
+            </div>
+
+            <!-- Editor -->
+            <div>
+                <label class="block text-xs uppercase tracking-wide text-neutral-500 mb-2">
+                    Content
+                </label>
+                <div id="editor"
+                     class="h-64 rounded-md border border-neutral-300 bg-white"></div>
+            </div>
+
+            <!-- Primary Mood -->
+            <div>
+                <p class="text-xs uppercase tracking-wide text-neutral-500 mb-3">
+                    Primary Mood
+                </p>
+                <div class="flex flex-wrap gap-2">
+                    @foreach (var mood in _allMoods)
+                    {
+                        <button type="button"
+                                class="@GetPrimaryClass(mood.Id)"
+                                @onclick="() => SelectPrimaryMood(mood.Id)">
+                            @mood.Name
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <!-- Secondary Moods -->
+            <div>
+                <p class="text-xs uppercase tracking-wide text-neutral-500 mb-3">
+                    Secondary Moods (max 2)
+                </p>
+                <div class="flex flex-wrap gap-2">
+                    @foreach (var mood in _allMoods.Where(m => m.Id != _selectedPrimaryId))
+                    {
+                        <button type="button"
+                                class="@GetSecondaryClass(mood.Id)"
+                                @onclick="() => ToggleSecondaryMood(mood.Id)">
+                            @mood.Name
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <!-- Tags -->
+            <div>
+                <p class="text-xs uppercase tracking-wide text-neutral-500 mb-3">
+                    Tags
+                </p>
+                <div class="flex flex-wrap gap-2">
+                    @foreach (var tag in _allTags)
+                    {
+                        <button type="button"
+                                class="@GetTagClass(tag.Id)"
+                                @onclick="() => ToggleTag(tag.Id)">
+                            @tag.Name
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <!-- Actions -->
+            <div class="flex items-center gap-3 pt-2">
+                <button @onclick="Cancel"
+                        class="px-4 py-2 rounded-md text-sm font-medium
+                               border border-neutral-300 text-neutral-700
+                               hover:bg-neutral-100 transition">
+                    Cancel
+                </button>
+
+                <button @onclick="SaveEntry"
+                        class="px-4 py-2 rounded-md text-sm font-medium
+                               bg-blue-600 text-white hover:bg-blue-700 transition">
+                    Update Entry
+                </button>
+            </div>
+        </div>
+
+        <!-- Status -->
+        @if (!string.IsNullOrEmpty(_statusMessage))
+        {
+            <div class="mt-6 text-sm @(_isError ? "text-red-600" : "text-neutral-600")">
+                @_statusMessage
+            </div>
+        }
+    </div>
+</div>
+
+
+@code {
+    [Parameter] public int EntryId { get; set; }
+
+    private Entry? _entry;
+    private string _entryName = "";
+    private string _entryContent = "";
+    private int _selectedPrimaryId;
+    private List<int> _selectedSecondaryIds = new();
+    private List<int> _selectedTagIds = new();
+    private List<Mood> _allMoods = new();
+    private List<Tag> _allTags = new();
+    private string _statusMessage = "";
+    private bool _isError;
+    private bool _isQuillInitialized;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!UserSession.IsAuthenticated)
+        {
+            Nav.NavigateTo("/");
+            return;
+        }
+
+        var userId = UserSession.CurrentUserId.Value;
+
+        _allMoods = await MoodsService.GetAllMoodsAsync() ?? new();
+        _allTags = await TagsService.GetAllTagsAsync() ?? new();
+
+        _entry = (await EntryService.GetEntriesByUserIdAsync(userId))
+                    .FirstOrDefault(e => e.Id == EntryId);
+
+        if (_entry != null)
+        {
+            _entryName = _entry.Title ?? "";
+            _entryContent = _entry.Content ?? "";
+
+            var moods = await EntryMoodService.FetchMoodsForUserEntryAsync(_entry.Id, userId);
+            _selectedPrimaryId = moods.FirstOrDefault(m => m.RelationshipType == "primary")?.MoodId ?? 0;
+            _selectedSecondaryIds = moods.Where(m => m.RelationshipType == "secondary").Select(m => m.MoodId).ToList();
+
+            var tags = await EntryTagService.FetchTagsForUserEntryAsync(_entry.Id, userId);
+            _selectedTagIds = tags.Select(t => t.TagId).ToList();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !_isQuillInitialized)
+        {
+            await JS.InvokeVoidAsync("initQuill", "editor");
+            if (!string.IsNullOrWhiteSpace(_entryContent))
+                await JS.InvokeVoidAsync("setQuillHtml", _entryContent);
+            _isQuillInitialized = true;
+        }
+    }
+
+    private async Task SaveEntry()
+    {
+        _entryContent = await JS.InvokeAsync<string>("getQuillHtml");
+
+        if (_entry == null) return;
+
+        var userId = UserSession.CurrentUserId.Value;
+
+        await EntryService.ModifyUserEntryAsync(
+            _entry.Id,
+            userId,
+            _entryName,
+            _entryContent,
+            _selectedPrimaryId,
+            _selectedSecondaryIds.FirstOrDefault(),
+            _selectedSecondaryIds.Skip(1).ToList(),
+            _selectedTagIds
+        );
+
+        _statusMessage = "Entry updated!";
+        _isError = false;
+        StateHasChanged();
+
+        await Task.Delay(1000);
+        Nav.NavigateTo($"/entry/detail/{_entry.Id}");
+    }
+
+    private void Cancel() => Nav.NavigateTo("/Entry");
+
+    private void SelectPrimaryMood(int id) => _selectedPrimaryId = id;
+    private void ToggleSecondaryMood(int id)
+    {
+        if (_selectedSecondaryIds.Contains(id)) _selectedSecondaryIds.Remove(id);
+        else if (_selectedSecondaryIds.Count < 2) _selectedSecondaryIds.Add(id);
+    }
+    private void ToggleTag(int id)
+    {
+        if (_selectedTagIds.Contains(id)) _selectedTagIds.Remove(id);
+        else _selectedTagIds.Add(id);
+    }
+
+    private string GetPrimaryClass(int id) => id == _selectedPrimaryId
+        ? "px-3 py-1.5 text-sm rounded bg-neutral-900 text-white border-neutral-900"
+        : "px-3 py-1.5 text-sm rounded bg-white border-neutral-300 hover:bg-neutral-100";
+
+    private string GetSecondaryClass(int id) => _selectedSecondaryIds.Contains(id)
+        ? "px-3 py-1.5 text-sm rounded bg-neutral-700 text-white border-neutral-700"
+        : "px-3 py-1.5 text-sm rounded bg-white border-neutral-300 hover:bg-neutral-100";
+
+    private string GetTagClass(int id) => _selectedTagIds.Contains(id)
+        ? "px-3 py-1.5 text-sm rounded bg-neutral-200 border-neutral-400"
+        : "px-3 py-1.5 text-sm rounded bg-white border-neutral-300 hover:bg-neutral-100";
+}

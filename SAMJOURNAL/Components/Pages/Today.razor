@@ -1,0 +1,277 @@
+@page "/today"
+@layout MainLayout
+@inject EntryMoodService EntryMoodService
+@inject EntryTagService EntryTagService
+@inject EntryService EntryService
+@inject MoodsService MoodsService
+@inject TagsService TagsService
+@inject IJSRuntime JS
+
+<div class="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 font-sans p-4 md:p-6">
+    <div class="max-w-3xl mx-auto space-y-8">
+
+        <!-- Header -->
+        <div class="space-y-1">
+            <h1 class="text-2xl font-semibold text-gray-900">Today</h1>
+            <p class="text-sm text-gray-500">@DateTime.Now.ToString("MMMM d, yyyy")</p>
+        </div>
+
+        <!-- Title Input -->
+        <div>
+            <input type="text"
+                   class="w-full border border-gray-200 rounded-md px-3 py-2
+                          bg-white text-gray-900 text-sm focus:outline-none focus:ring-2 focus:ring-gray-300"
+                   placeholder="Title"
+                   @bind="_entryName" />
+        </div>
+
+        <!-- Editor -->
+        <div>
+            <div id="editor"
+                 class="h-64 border border-gray-200 rounded-md bg-white shadow-sm"></div>
+        </div>
+
+        <!-- Primary Mood -->
+        <div>
+            <p class="text-sm mb-2 text-gray-700">Primary tone</p>
+            <div class="flex flex-wrap gap-2">
+                @foreach (var mood in _allMoods)
+                {
+                    <button type="button"
+                            class="px-3 py-1.5 text-sm rounded border
+                                   @(_selectedPrimaryId == mood.Id
+                                       ? "bg-gray-900 text-white border-gray-900"
+                                       : "bg-white border-gray-200 hover:bg-gray-100")"
+                            @onclick="() => SelectPrimaryMood(mood.Id)">
+                        @mood.Name
+                    </button>
+                }
+            </div>
+        </div>
+
+        <!-- Secondary Moods -->
+        <div>
+            <p class="text-sm mb-2 text-gray-700">Secondary tones</p>
+            <div class="flex flex-wrap gap-2">
+                @foreach (var mood in _allMoods.Where(m => m.Id != _selectedPrimaryId))
+                {
+                    <button type="button"
+                            class="px-3 py-1.5 text-sm rounded border
+                                   @(_selectedSecondaryIds.Contains(mood.Id)
+                                       ? "bg-gray-700 text-white border-gray-700"
+                                       : "bg-white border-gray-200 hover:bg-gray-100")"
+                            @onclick="() => ToggleSecondaryMood(mood.Id)">
+                        @mood.Name
+                    </button>
+                }
+            </div>
+            @if (_selectedSecondaryIds.Count == 2)
+            {
+                <p class="text-xs text-gray-500 mt-1">Max two secondary tones</p>
+            }
+        </div>
+
+        <!-- Tags -->
+        <div>
+            <p class="text-sm mb-2 text-gray-700">Subjects</p>
+            <div class="flex flex-wrap gap-2">
+                @foreach (var tag in _allTags)
+                {
+                    <button type="button"
+                            class="px-3 py-1.5 text-sm rounded border
+                                   @(_selectedTagIds.Contains(tag.Id)
+                                       ? "bg-gray-200 border-gray-400"
+                                       : "bg-white border-gray-200 hover:bg-gray-100")"
+                            @onclick="() => ToggleTag(tag.Id)">
+                        @tag.Name
+                    </button>
+                }
+            </div>
+        </div>
+
+        <!-- Actions -->
+        <div class="flex gap-4">
+            <button class="px-4 py-2 text-sm border border-gray-200 rounded hover:bg-gray-100 transition"
+                    @onclick="Cancel">
+                Cancel
+            </button>
+
+            <button class="px-4 py-2 text-sm border border-gray-900 rounded
+                           bg-gray-900 text-white hover:bg-gray-800 transition"
+                    @onclick="SaveEntry">
+                @(_isUpdateMode ? "Update" : "Save")
+            </button>
+        </div>
+
+        <!-- Status Message -->
+        @if (!string.IsNullOrEmpty(_statusMessage))
+        {
+            <div class="mt-4 text-sm @(_isError ? "text-red-600" : "text-gray-600")">
+                @_statusMessage
+            </div>
+        }
+
+    </div>
+</div>
+
+@code {
+    private string _entryName = "";
+    private string _entryContent = "";
+    private Entry? _todaysEntry;
+    private bool _isUpdateMode;
+    private bool _isQuillInitialized;
+    private string _statusMessage = "";
+    private bool _isError;
+
+    private int _selectedPrimaryId;
+    private List<int> _selectedSecondaryIds = new();
+    private List<int> _selectedTagIds = new();
+    private List<Mood> _allMoods = new();
+    private List<Tag> _allTags = new();
+
+    [Inject] private UserSession UserSession { get; set; }
+    [Inject] private NavigationManager Nav { get; set; }
+
+    private void SelectPrimaryMood(int id)
+    {
+        _selectedPrimaryId = id;
+        _selectedSecondaryIds.Remove(id);
+        ClearStatus();
+    }
+
+    private void ToggleSecondaryMood(int id)
+    {
+        if (_selectedSecondaryIds.Contains(id))
+            _selectedSecondaryIds.Remove(id);
+        else if (_selectedSecondaryIds.Count < 2)
+            _selectedSecondaryIds.Add(id);
+        ClearStatus();
+    }
+
+    private void ToggleTag(int id)
+    {
+        if (_selectedTagIds.Contains(id))
+            _selectedTagIds.Remove(id);
+        else
+            _selectedTagIds.Add(id);
+        ClearStatus();
+    }
+
+    private void ClearStatus()
+    {
+        _statusMessage = "";
+        _isError = false;
+    }
+
+    private void Cancel() => Nav.NavigateTo("/Entry");
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!UserSession.IsAuthenticated)
+        {
+            Nav.NavigateTo("/");
+            return;
+        }
+
+        var userId = UserSession.CurrentUserId.Value;
+
+        _allMoods = await MoodsService.GetAllMoodsAsync() ?? new();
+        _allTags = await TagsService.GetAllTagsAsync() ?? new();
+
+        var entries = await EntryService.GetEntriesByUserIdAsync(userId);
+        _todaysEntry = entries.FirstOrDefault(e => e.CreatedAtUtc.Date == DateTime.UtcNow.Date);
+
+        if (_todaysEntry != null)
+        {
+            _entryName = _todaysEntry.Title ?? "";
+            _entryContent = _todaysEntry.Content ?? "";
+
+            var moods = await EntryMoodService.FetchMoodsForUserEntryAsync(_todaysEntry.Id, userId);
+            _selectedPrimaryId = moods.FirstOrDefault(m => m.RelationshipType == "primary")?.MoodId ?? 0;
+            _selectedSecondaryIds = moods.Where(m => m.RelationshipType == "secondary").Select(m => m.MoodId).ToList();
+
+            var tags = await EntryTagService.FetchTagsForUserEntryAsync(_todaysEntry.Id, userId);
+            _selectedTagIds = tags.Select(t => t.TagId).ToList();
+
+            _isUpdateMode = true;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !_isQuillInitialized)
+        {
+            await JS.InvokeVoidAsync("initQuill", "editor");
+
+            if (!string.IsNullOrWhiteSpace(_entryContent))
+                await JS.InvokeVoidAsync("setQuillHtml", _entryContent);
+
+            _isQuillInitialized = true;
+        }
+    }
+
+    private async Task SaveEntry()
+    {
+        if (!UserSession.IsAuthenticated)
+        {
+            ShowStatus("Login required.", true);
+            return;
+        }
+
+        _entryContent = await JS.InvokeAsync<string>("getQuillHtml");
+
+        if (string.IsNullOrWhiteSpace(_entryContent) || _entryContent.Contains("<br>"))
+        {
+            ShowStatus("Content required.", true);
+            return;
+        }
+
+        if (_selectedPrimaryId == 0)
+        {
+            ShowStatus("Select a primary tone.", true);
+            return;
+        }
+
+        var userId = UserSession.CurrentUserId.Value;
+
+        if (_isUpdateMode && _todaysEntry != null)
+        {
+            await EntryService.ModifyUserEntryAsync(
+                _todaysEntry.Id,
+                userId,
+                _entryName,
+                _entryContent,
+                _selectedPrimaryId,
+                _selectedSecondaryIds.FirstOrDefault(),
+                _selectedSecondaryIds.Skip(1).ToList(),
+                _selectedTagIds
+            );
+
+            ShowStatus("Updated.", false);
+        }
+        else
+        {
+            await EntryService.CreateEntryAsync(
+                userId,
+                _entryName,
+                _entryContent,
+                _selectedPrimaryId,
+                _selectedSecondaryIds.FirstOrDefault(),
+                _selectedSecondaryIds.Skip(1).ToList(),
+                _selectedTagIds
+            );
+
+            ShowStatus("Saved.", false);
+        }
+
+        await Task.Delay(1200);
+        Nav.NavigateTo("/Entry");
+    }
+
+    private void ShowStatus(string msg, bool error)
+    {
+        _statusMessage = msg;
+        _isError = error;
+        StateHasChanged();
+    }
+}

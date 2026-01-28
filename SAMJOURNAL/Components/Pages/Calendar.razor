@@ -1,0 +1,146 @@
+@page "/calendar"
+@layout MainLayout
+
+@inject EntryService EntryService
+@inject IJSRuntime JSRuntime
+@inject UserSession UserSession
+@inject NavigationManager Nav
+
+<div class="min-h-screen px-4 py-10">
+    <div class="max-w-6xl mx-auto space-y-10">
+
+        <!-- Header -->
+        <header class="space-y-2">
+            <h1 class="text-3xl font-serif text-[#3e3528]">
+                Reading Calendar
+            </h1>
+            <p class="text-sm text-[#7c6f5e]">
+                View your notes organized by date
+            </p>
+        </header>
+
+        <!-- Main Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+            <!-- Calendar Area -->
+            <section class="lg:col-span-2 bg-white rounded-xl
+                            border border-[#e6ddcc] shadow-sm p-6">
+
+                <div id="calendar-container" class="min-h-[520px]"></div>
+
+           
+            </section>
+
+            <!-- Details Panel -->
+            <aside class="bg-white rounded-xl
+                          border border-[#e6ddcc] shadow-sm
+                          p-6 sticky top-6">
+
+                <h2 class="text-lg font-serif text-[#3e3528] mb-4">
+                    Note Details
+                </h2>
+
+                <!-- Empty State -->
+                <div id="entry-details" class="space-y-4">
+                    <div id="no-selection-message" class="text-center py-10">
+                        <div class="text-[#c1b6a2] mb-4">
+                            <svg class="w-12 h-12 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                                      d="M12 6v12m6-6H6" />
+                            </svg>
+                        </div>
+                        <p class="text-sm text-blue">
+                            Select a highlighted date
+                        </p>
+                        <p class="text-xs text-blue mt-1">
+                            Notes will appear here
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Action -->
+                <div class="mt-8">
+                    <a href="/today"
+                       class="block text-center px-4 py-3
+                              bg-blue text-white text-sm
+                              rounded-lg hover:bg-blue">
+                        Add today’s note
+                    </a>
+                    <p class="text-xs text-center text-blue mt-2">
+                        @DateTime.Now.ToString("MMMM d, yyyy")
+                    </p>
+                </div>
+
+            </aside>
+
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<Entry> Entries = new();
+    private List<CalendarEvent> CalendarEvents = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!UserSession.IsAuthenticated)
+        {
+            Nav.NavigateTo("/");
+            return;
+        }
+
+        Entries = await EntryService.GetEntriesByUserIdAsync(
+            UserSession.CurrentUserId!.Value
+        );
+
+        CalendarEvents = Entries.Select(e => new CalendarEvent
+        {
+            title = string.IsNullOrWhiteSpace(e.Title)
+                ? "Untitled Notes"
+                : e.Title,
+            start = e.CreatedAtUtc.ToString("yyyy-MM-dd"),
+            entryId = e.Id,
+            content = e.Content ?? "",
+            createdAt = e.CreatedAtUtc,
+            wordCount = CountWords(e.Content)
+        }).ToList();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await JSRuntime.InvokeVoidAsync(
+                "initJournalCalendar",
+                "calendar-container",
+                CalendarEvents,
+                "entry-details",
+                "no-selection-message"
+            );
+        }
+    }
+
+    private int CountWords(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html))
+            return 0;
+
+        var text = System.Text.RegularExpressions.Regex
+            .Replace(html, "<.*?>", string.Empty);
+
+        return text.Split(
+            new[] { ' ', '\n', '\r', '\t' },
+            StringSplitOptions.RemoveEmptyEntries
+        ).Length;
+    }
+
+    public class CalendarEvent
+    {
+        public string title { get; set; } = "";
+        public string start { get; set; } = "";
+        public int entryId { get; set; }
+        public string content { get; set; } = "";
+        public DateTime createdAt { get; set; }
+        public int wordCount { get; set; }
+    }
+}

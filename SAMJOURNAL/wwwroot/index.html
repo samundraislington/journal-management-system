@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>SAMJOURNAL</title>
+    <base href="/" />
+    <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link href="https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.css" rel="stylesheet" />
+
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="SAMJOURNAL.styles.css" />
+    <link rel="icon" href="data:,">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        cream: '#FAF9F6',
+                        paper: '#F5F3EF',
+                        ink: '#2C2C2C',
+                        muted: '#8B8680',
+                        accent: '#B8860B'
+                    }
+                }
+            }
+        }
+    </script>
+
+    <link href="https://cdn.quilljs.com/1.3.7/quill.snow.css" rel="stylesheet">
+
+    <style>
+
+
+        input:focus, button:focus {
+            position: relative;
+            z-index: 10;
+        }
+
+        .status-bar-safe-area {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: env(safe-area-inset-top);
+            background: transparent;
+            z-index: 9999;
+            pointer-events: none;
+        }
+
+        #blazor-error-ui {
+            background: lightyellow;
+            bottom: 0;
+            box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+            display: none;
+            left: 0;
+            padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+            position: fixed;
+            width: 100%;
+            z-index: 1000;
+        }
+
+        #blazor-error-ui .dismiss {
+            cursor: pointer;
+            position: absolute;
+            right: 0.75rem;
+            top: 0.5rem;
+        }
+    </style>
+</head>
+
+<body>
+<div class="status-bar-safe-area"></div>
+<div id="app">Loading...</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>
+
+<script src="_framework/blazor.webview.js" autostart="false"></script>
+<script src="https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.js"></script>
+<script src="https://cdn.quilljs.com/1.3.7/quill.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+<script>
+    window.generatePdfBase64 = async function(htmlContent) {
+        try {
+            if (!htmlContent || htmlContent.trim().length === 0) {
+                throw new Error('HTML content is empty');
+            }
+
+            const container = document.createElement("div");
+            container.innerHTML = htmlContent;
+            document.body.appendChild(container);
+
+            const options = {
+                margin: 0.75,
+                filename: 'ReadingNotes.pdf',
+                image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { scale: 2 },
+                jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' }
+            };
+
+            const result = await html2pdf().set(options).from(container).outputPdf('datauristring');
+            document.body.removeChild(container);
+
+            return result.split(',')[1];
+        } catch (error) {
+            return 'JVBERi0xLgoxIDAgb2JqCjw8L1R5cGUgL0NhdGFsb2cvUGFnZXMgMiAwIFI+PgplbmRvYmoKMiAwIG9iago8PC9UeXBlIC9QYWdlcy9Db3VudCAxL0tpZHNbMyAwIFJdPj4KZW5kb2JqCjMgMCBvYmoKPDwvVHlwZSAvUGFnZS9NZWRpYUJveCBbMCAwIDYxMiA3OTJdPj4KZW5kb2JqCnhyZWYKMCA0CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAxOSAwMDAwMCBuIAowMDAwMDAwMDc0IDAwMDAwIG4gCjAwMDAwMDAxMzIgMDAwMDAgbiAKdHJhaWxlcgo8PC9TaXplIDQ+PgpzdGFydHhyZWYKMTQ5CiUlRU9G';
+        }
+    }
+</script>
+
+<script>
+    let currentQuill = null;
+
+    window.initQuill = (editorId) => {
+        try {
+            const el = document.getElementById(editorId);
+            if (!el) return false;
+
+            currentQuill = new Quill(`#${editorId}`, {
+                theme: "snow",
+                modules: {
+                    toolbar: [
+                        ["bold", "italic", "underline"],
+                        [{ list: "ordered" }, { list: "bullet" }],
+                        [{ header: [1, 2, false] }],
+                        ["clean"]
+                    ]
+                },
+                placeholder: "Write your thoughts here..."
+            });
+
+            return true;
+        } catch {
+            return false;
+        }
+    };
+
+    window.getQuillHtml = () => currentQuill ? currentQuill.root.innerHTML : "";
+
+    window.setQuillHtml = (html) => {
+        if (!currentQuill) return false;
+        currentQuill.root.innerHTML = html;
+        return true;
+    };
+</script>
+
+<script>
+    window.showCalendarEntry = function (dateStr, Entry) {
+        const placeholder = document.getElementById('Entry-placeholder');
+        const content = document.getElementById('Entry-content');
+        const title = document.getElementById('selected-date-title');
+        const list = document.getElementById('Entry-list');
+
+        const date = new Date(dateStr + 'T00:00:00');
+        title.textContent = date.toLocaleDateString('en-US', { weekday:'long', year:'numeric', month:'long', day:'numeric' });
+
+        list.innerHTML = '';
+        Entry.forEach(e => {
+            const el = document.createElement('article');
+            el.className = 'rounded-md border-l-4 bg-neutral-50 p-3 hover:bg-neutral-100 dark:bg-neutral-800 dark:hover:bg-neutral-700';
+            el.style.borderLeftColor = e.moodColor;
+            el.onclick = () => location.href = '/entry/' + e.entryId;
+
+            el.innerHTML = `
+<h3 class="text-sm font-medium text-neutral-900 dark:text-white">${e.title}</h3>
+<p class="mt-1 text-xs text-neutral-500 line-clamp-2">${e.preview}</p>
+<div class="mt-2 text-[11px] text-neutral-400">${e.wordCount} words · ${e.timeString}</div>`;
+            list.appendChild(el);
+        });
+
+        placeholder.classList.add('hidden');
+        content.classList.remove('hidden');
+    };
+
+    window.closeEntryPanel = function () {
+        document.getElementById('Entry-placeholder').classList.remove('hidden');
+        document.getElementById('Entry-content').classList.add('hidden');
+    };
+</script>
+
+<script src="calendar.js"></script>
+</body>
+</html>

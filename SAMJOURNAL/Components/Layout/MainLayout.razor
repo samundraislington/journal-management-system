@@ -1,0 +1,102 @@
+﻿@inherits LayoutComponentBase
+@inject NavigationManager NavigationManager
+
+<div class=" font-serif flex min-h-screen bg-neutral-50 text-neutral-800 font-mono">
+
+    <!-- Sidebar -->
+    <aside class=" font-serif w-60 border-r border-neutral-200 bg-white flex flex-col">
+
+        <!-- Brand -->
+        <div class="px-6 py-6">
+            <h1 class="text-lg font-semibold tracking-tight">
+                The Journal Bin
+            </h1>
+        </div>
+
+        <!-- Navigation -->
+        <nav class="flex-1 px-3">
+            <ul class="space-y-1">
+                @foreach (var item in SidebarItems)
+                {
+                    <li>
+                        <a href="@item.Href"
+                           class="flex items-center gap-3 px-3 py-2 rounded text-sm
+                                  @(ActivePage == item.Key
+                                      ? "bg-neutral-900 text-white"
+                                      : "text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100")">
+                            <svg class="w-4 h-4"
+                                 fill="none"
+                                 stroke="currentColor"
+                                 viewBox="0 0 24 24">
+                                <path stroke-linecap="round"
+                                      stroke-linejoin="round"
+                                      stroke-width="2"
+                                      d="@item.Icon" />
+                            </svg>
+                            @item.Label
+                        </a>
+                    </li>
+                }
+            </ul>
+        </nav>
+
+        <!-- Logout -->
+        <div class="p-3 border-t border-neutral-200">
+            <button @onclick="Logout"
+                    class="w-full flex items-center justify-center gap-2
+                           px-3 py-2 text-sm rounded
+                           text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100">
+                Logout
+                <svg class="w-4 h-4"
+                     fill="none"
+                     stroke="currentColor"
+                     viewBox="0 0 24 24">
+                    <path stroke-linecap="round"
+                          stroke-linejoin="round"
+                          stroke-width="2"
+                          d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2h5a2 2 0 012 2v1" />
+                </svg>
+            </button>
+        </div>
+
+    </aside>
+
+    <!-- Main content -->
+    <main class="flex-1 px-8 py-6">
+        @Body
+    </main>
+
+</div>
+
+@code {
+    private string ActivePage = "";
+
+    private void Logout()
+    {
+        NavigationManager.NavigateTo("/login", true);
+    }
+
+    protected override void OnInitialized()
+    {
+        SetActivePage();
+        NavigationManager.LocationChanged += (_, __) => SetActivePage();
+    }
+
+    private void SetActivePage()
+    {
+        var path = new Uri(NavigationManager.Uri).AbsolutePath.Trim('/');
+        ActivePage = string.IsNullOrEmpty(path) ? "dashboard" : path;
+        StateHasChanged();
+    }
+
+    private record SidebarItem(string Label, string Href, string Key, string Icon);
+
+    private List<SidebarItem> SidebarItems = new()
+    {
+        new("Dashboard", "/dashboard", "dashboard", "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"),
+        new("Write",  "/today", "today", "M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"),
+        new("Entries", "/entry", "entries", "M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25zM6.75 12h.008v.008H6.75V12zm0 3h.008v.008H6.75V15zm0 3h.008v.008H6.75V18z"),
+        new("Calendar", "/calendar", "calendar", "M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5"),
+        new("Search", "/search", "search", "M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z")
+    };
+}

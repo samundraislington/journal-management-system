@@ -1,0 +1,120 @@
+@page "/register"
+@layout SignupLayout
+
+@inject UserService UserService
+@inject NavigationManager Nav
+
+<div class="min-h-screen flex items-center justify-center px-4 bg-gray-50">
+    <div class="w-full max-w-sm">
+        <!-- App Header -->
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-serif font-semibold text-gray-800 mb-1">SAM's Journal App</h1>
+            <p class="text-gray-500 font-light">Start your private space</p>
+        </div>
+
+        <!-- Registration Card -->
+        <div class="bg-white rounded-2xl shadow-md p-6 border border-gray-100">
+            <EditForm Model="_accountInfo" OnValidSubmit="SubmitRegistration">
+                <DataAnnotationsValidator />
+
+                <!-- Journal Name -->
+                <div class="mb-5">
+                    <label class="block text-sm text-gray-700 mb-1 font-medium">Your Username </label>
+                    <InputText
+                        @bind-Value="_accountInfo.Username"
+                        placeholder="Your Username"
+                        class="w-full px-4 py-3 rounded-xl border border-gray-200 text-gray-800
+                               placeholder-gray-400 font-serif focus:outline-none focus:ring-1 focus:ring-gray-300
+                               transition-all duration-150" />
+                </div>
+
+                <!-- PIN -->
+                <div class="mb-6">
+                    <label class="block text-sm text-gray-700 mb-1 font-medium">4-Digit PIN</label>
+                    <InputText
+                        type="password"
+                        maxlength="4"
+                        @bind-Value="_accountInfo.PinCode"
+                        placeholder="••••"
+                        class="w-full px-4 py-3 rounded-xl border border-gray-200 text-gray-800
+                               text-center tracking-widest font-mono placeholder-gray-400
+                               focus:outline-none focus:ring-1 focus:ring-gray-300 transition-all duration-150" />
+                    <p class="mt-1 text-xs text-gray-500 font-light">Choose a 4-digit PIN you'll remember</p>
+                </div>
+
+                <!-- Error -->
+                @if (!string.IsNullOrEmpty(_alertMessage))
+                {
+                    <p class="text-sm text-red-600 mb-4 text-center font-medium">@_alertMessage</p>
+                }
+
+                <!-- Register Button -->
+                <button type="submit"
+                        class="w-full py-3 rounded-xl bg-gray-800 text-white font-medium
+                               hover:bg-gray-900 transition-colors duration-150">
+                    Create Journal
+                </button>
+            </EditForm>
+
+            <!-- Divider -->
+            <div class="flex items-center my-6">
+                <div class="flex-1 border-t border-gray-200"></div>
+                <span class="mx-3 text-gray-400 text-sm">Already have a journal?</span>
+                <div class="flex-1 border-t border-gray-200"></div>
+            </div>
+
+            <!-- Back to Login -->
+            <button type="button"
+                    class="w-full py-3 rounded-xl border border-gray-200 text-gray-800 font-medium
+                           hover:bg-gray-100 transition-all duration-150"
+                    @onclick="NavigateToLogin">
+                Access Existing Journal
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private User _accountInfo = new();
+    private string? _alertMessage;
+
+    [Inject] private UserSession UserSession { get; set; }
+
+    private async Task SubmitRegistration()
+    {
+        if (string.IsNullOrWhiteSpace(_accountInfo.Username) || 
+            string.IsNullOrWhiteSpace(_accountInfo.PinCode))
+        {
+            _alertMessage = "Please fill in all fields";
+            return;
+        }
+
+        if (_accountInfo.PinCode.Length != 4 || !_accountInfo.PinCode.All(char.IsDigit))
+        {
+            _alertMessage = "PIN must be 4 digits";
+            return;
+        }
+
+        var registrationResult = await UserService.CreateUserAsync(_accountInfo);
+
+        if (!registrationResult.IsSuccessful)
+        {
+            _alertMessage = registrationResult.Message ?? "Unable to create journal";
+            return;
+        }
+
+        var user = await UserService.AuthenticateAsync(_accountInfo.Username, _accountInfo.PinCode);
+        if (user != null)
+        {
+            UserSession.SetUser(user.Id);
+        }
+
+        _alertMessage = null;
+        Nav.NavigateTo("/dashboard", replace: true);
+    }
+
+    private void NavigateToLogin()
+    {
+        Nav.NavigateTo("/");
+    }
+}
